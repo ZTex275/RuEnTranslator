@@ -57,6 +57,8 @@ public sealed class MarianOnnxEngine : ITranslationEngine, IDisposable
 
     public string DisplayName => "Нейросеть Marian (офлайн)";
 
+    public string? InitializationError { get; private set; }
+
     public Language SourceLanguage => _paths.SourceLanguage;
 
     public Language TargetLanguage => _paths.TargetLanguage;
@@ -371,6 +373,7 @@ public sealed class MarianOnnxEngine : ITranslationEngine, IDisposable
             catch (Exception ex)
             {
                 _initializationFailed = true;
+                InitializationError = ex.Message;
                 _logger?.LogError(ex, "Не удалось инициализировать модель {Direction}", _paths.DirectionId);
                 throw new TranslationUnavailableException(
                     $"Не удалось загрузить модель {_paths.DirectionId}: {ex.Message}");

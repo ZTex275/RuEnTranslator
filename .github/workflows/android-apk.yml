@@ -86,6 +86,27 @@ jobs:
           echo "APK: $apk ($(du -h "$apk" | cut -f1))"
           echo "path=$apk" >> "$GITHUB_OUTPUT"
 
+      - name: Verify APK native libraries
+        run: |
+          set -euo pipefail
+          apk="${{ steps.apk.outputs.path }}"
+          tmp="$(mktemp -d)"
+          unzip -q "$apk" 'lib/*/libonnxruntime.so' -d "$tmp"
+          found=false
+          for so in "$tmp"/lib/*/libonnxruntime.so; do
+            [ -e "$so" ] || continue
+            found=true
+            if grep -a -q -E 'ld-linux|libc\.so\.6|libstdc\+\+\.so\.6' "$so"; then
+              echo "ОШИБКА: $so собрана под glibc (Linux), а не под Android (bionic)" >&2
+              exit 1
+            fi
+            echo "OK: ${so#"$tmp"/}"
+          done
+          if [ "$found" = false ]; then
+            echo "ОШИБКА: в APK нет libonnxruntime.so" >&2
+            exit 1
+          fi
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:

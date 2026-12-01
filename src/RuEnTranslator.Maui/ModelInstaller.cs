@@ -4,6 +4,8 @@ namespace RuEnTranslator.Maui;
 
 internal static class ModelInstaller
 {
+    private const string ReadyMarker = ".models-ready-v2";
+
     private static readonly object Sync = new();
     private static string? _modelsRoot;
 
@@ -37,24 +39,48 @@ internal static class ModelInstaller
             }
 
             var root = Path.Combine(FileSystem.AppDataDirectory, "models");
-            foreach (var relativePath in ModelFiles)
-            {
-                var targetPath = Path.Combine(root, relativePath.Replace('/', Path.DirectorySeparatorChar));
-                if (File.Exists(targetPath) && new FileInfo(targetPath).Length > 0)
-                {
-                    continue;
-                }
+            var marker = Path.Combine(root, ReadyMarker);
 
-                Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
-                using var source = FileSystem.OpenAppPackageFileAsync("models/" + relativePath)
-                    .GetAwaiter()
-                    .GetResult();
-                using var target = File.Create(targetPath);
-                source.CopyTo(target);
+            if (!File.Exists(marker) || !ModelFiles.All(file => IsUsable(TargetPath(root, file))))
+            {
+                ExtractModels(root);
+                File.WriteAllText(marker, DateTime.UtcNow.ToString("O"));
             }
 
             _modelsRoot = root;
             return root;
         }
     }
+
+    private static void ExtractModels(string root)
+    {
+        foreach (var relativePath in ModelFiles)
+        {
+            var targetPath = TargetPath(root, relativePath);
+            Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
+
+            var tempPath = targetPath + ".tmp";
+            using (var source = FileSystem.OpenAppPackageFileAsync("models/" + relativePath)
+                       .GetAwaiter()
+                       .GetResult())
+            using (var target = File.Create(tempPath))
+            {
+                source.CopyTo(target);
+            }
+
+            if (new FileInfo(tempPath).Length == 0)
+            {
+                File.Delete(tempPath);
+                throw new InvalidOperationException($"Не удалось распаковать модель {relativePath}.");
+            }
+
+            File.Move(tempPath, targetPath, overwrite: true);
+        }
+    }
+
+    private static string TargetPath(string root, string relativePath) =>
+        Path.Combine(root, relativePath.Replace('/', Path.DirectorySeparatorChar));
+
+    private static bool IsUsable(string path) =>
+        File.Exists(path) && new FileInfo(path).Length > 0;
 }

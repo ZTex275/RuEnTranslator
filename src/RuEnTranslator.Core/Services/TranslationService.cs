@@ -101,8 +101,11 @@ public sealed class TranslationService
         var engine = GetOrCreateEngine(model);
         if (!engine.IsAvailable)
         {
+            var detail = (engine as MarianOnnxEngine)?.InitializationError;
             throw new TranslationUnavailableException(
-                $"Модель {model.DirectionId} ещё не готова. Попробуйте через несколько секунд.");
+                detail is null
+                    ? $"Модель {model.DirectionId} ещё не готова. Попробуйте через несколько секунд."
+                    : $"Модель {model.DirectionId} не загрузилась: {detail}");
         }
 
         var stopwatch = Stopwatch.StartNew();
