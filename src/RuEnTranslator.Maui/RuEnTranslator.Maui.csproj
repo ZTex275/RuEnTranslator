@@ -1,0 +1,78 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <PropertyGroup>
+    <TargetFrameworks>net8.0-android</TargetFrameworks>
+    <TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('windows'))">$(TargetFrameworks);net8.0-windows10.0.19041.0</TargetFrameworks>
+
+    <OutputType>Exe</OutputType>
+    <RootNamespace>RuEnTranslator.Maui</RootNamespace>
+    <UseMaui>true</UseMaui>
+    <SingleProject>true</SingleProject>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDefaultCssItems>false</EnableDefaultCssItems>
+
+    <ApplicationTitle>Офлайн-переводчик</ApplicationTitle>
+    <ApplicationId>com.ztex275.ruentranslator</ApplicationId>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+
+    <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">24.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</SupportedOSPlatformVersion>
+    <TargetPlatformMinVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</TargetPlatformMinVersion>
+
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <MauiVersion>8.0.100</MauiVersion>
+    <WindowsPackageType Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">None</WindowsPackageType>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <RunAOTCompilation>false</RunAOTCompilation>
+    <TrimMode>partial</TrimMode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <MauiIcon Include="Resources/AppIcon/appicon.svg" ForegroundFile="Resources/AppIcon/appiconfg.svg" Color="#0B1220" />
+    <MauiSplashScreen Include="Resources/Splash/splash.svg" Color="#0B1220" BaseSize="128,128" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Maui.Controls" Version="8.0.100" />
+    <PackageReference Include="Microsoft.Maui.Controls.Compatibility" Version="8.0.100" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Maui" Version="8.0.100" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="8.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../RuEnTranslator.Core/RuEnTranslator.Core.csproj" />
+    <ProjectReference Include="../RuEnTranslator.SharedUI/RuEnTranslator.SharedUI.csproj" />
+  </ItemGroup>
+
+  <Target Name="CheckModels" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('../../models/opus-mt-ru-en/onnx/encoder_model_quantized.onnx') or !Exists('../../models/opus-mt-en-ru/onnx/encoder_model_quantized.onnx')"
+           Text="Модели не найдены. Запустите ./scripts/fetch-models.sh перед сборкой." />
+  </Target>
+
+  <ItemGroup>
+    <MauiAsset Include="../../models/opus-mt-ru-en/config.json" LogicalName="models/opus-mt-ru-en/config.json" />
+    <MauiAsset Include="../../models/opus-mt-ru-en/generation_config.json" LogicalName="models/opus-mt-ru-en/generation_config.json" />
+    <MauiAsset Include="../../models/opus-mt-ru-en/source.spm" LogicalName="models/opus-mt-ru-en/source.spm" />
+    <MauiAsset Include="../../models/opus-mt-ru-en/target.spm" LogicalName="models/opus-mt-ru-en/target.spm" />
+    <MauiAsset Include="../../models/opus-mt-ru-en/tokenizer_config.json" LogicalName="models/opus-mt-ru-en/tokenizer_config.json" />
+    <MauiAsset Include="../../models/opus-mt-ru-en/vocab.json" LogicalName="models/opus-mt-ru-en/vocab.json" />
+    <MauiAsset Include="../../models/opus-mt-ru-en/onnx/encoder_model_quantized.onnx" LogicalName="models/opus-mt-ru-en/onnx/encoder_model_quantized.onnx" />
+    <MauiAsset Include="../../models/opus-mt-ru-en/onnx/decoder_model_quantized.onnx" LogicalName="models/opus-mt-ru-en/onnx/decoder_model_quantized.onnx" />
+
+    <MauiAsset Include="../../models/opus-mt-en-ru/config.json" LogicalName="models/opus-mt-en-ru/config.json" />
+    <MauiAsset Include="../../models/opus-mt-en-ru/generation_config.json" LogicalName="models/opus-mt-en-ru/generation_config.json" />
+    <MauiAsset Include="../../models/opus-mt-en-ru/source.spm" LogicalName="models/opus-mt-en-ru/source.spm" />
+    <MauiAsset Include="../../models/opus-mt-en-ru/target.spm" LogicalName="models/opus-mt-en-ru/target.spm" />
+    <MauiAsset Include="../../models/opus-mt-en-ru/tokenizer_config.json" LogicalName="models/opus-mt-en-ru/tokenizer_config.json" />
+    <MauiAsset Include="../../models/opus-mt-en-ru/vocab.json" LogicalName="models/opus-mt-en-ru/vocab.json" />
+    <MauiAsset Include="../../models/opus-mt-en-ru/onnx/encoder_model_quantized.onnx" LogicalName="models/opus-mt-en-ru/onnx/encoder_model_quantized.onnx" />
+    <MauiAsset Include="../../models/opus-mt-en-ru/onnx/decoder_model_quantized.onnx" LogicalName="models/opus-mt-en-ru/onnx/decoder_model_quantized.onnx" />
+  </ItemGroup>
+
+</Project>

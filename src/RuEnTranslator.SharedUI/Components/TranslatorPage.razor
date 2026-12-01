@@ -1,0 +1,471 @@
+@inject TranslationService Translator
+@inject IJSRuntime JS
+
+<div class="ruen-shell">
+    <header class="ruen-header">
+        <div class="ruen-brand">
+            <div class="ruen-logo" aria-hidden="true">Я↔A</div>
+            <div>
+                <h1>Офлайн-переводчик</h1>
+                <p>Русский ↔ English · нейросеть работает на устройстве</p>
+            </div>
+        </div>
+        <div class="ruen-badges">
+            <span class="ruen-badge ruen-badge-offline" title="Интернет не используется">Офлайн</span>
+            <span class="ruen-badge">RU · EN</span>
+        </div>
+    </header>
+
+    @if (!_modelsReady)
+    {
+        <div class="ruen-banner">
+            Модель ещё готовится или не найдена. Если это первый запуск — подождите несколько секунд.
+        </div>
+    }
+
+    <section class="ruen-card">
+        <div class="ruen-langbar">
+            <div class="ruen-lang">
+                <span class="ruen-lang__label">С языка</span>
+                @if (_auto)
+                {
+                    <span class="ruen-lang__value">Авто</span>
+                }
+                else
+                {
+                    <select class="ruen-select" value="@_source" @onchange="OnSourceChanged" aria-label="Исходный язык">
+                        <option value="@Language.Russian">Русский</option>
+                        <option value="@Language.English">English</option>
+                    </select>
+                }
+            </div>
+
+            <button type="button" class="ruen-swap" @onclick="SwapLanguages" title="Поменять языки" aria-label="Поменять языки">⇄</button>
+
+            <div class="ruen-lang ruen-lang--right">
+                <span class="ruen-lang__label">На язык</span>
+                @if (_auto)
+                {
+                    <span class="ruen-lang__value">@_autoTargetLabel</span>
+                }
+                else
+                {
+                    <select class="ruen-select" value="@_target" @onchange="OnTargetChanged" aria-label="Целевой язык">
+                        <option value="@Language.Russian">Русский</option>
+                        <option value="@Language.English">English</option>
+                    </select>
+                }
+            </div>
+
+            <label class="ruen-auto">
+                <input type="checkbox" checked="@_auto" @onchange="OnAutoChanged" />
+                <span>Определять язык</span>
+            </label>
+        </div>
+
+        <div class="ruen-editor">
+            <textarea class="ruen-textarea"
+                      @bind="_input"
+                      @bind:event="oninput"
+                      @onkeydown="OnKeyDown"
+                      maxlength="@MaxChars"
+                      placeholder="Введите текст на русском или английском…"
+                      spellcheck="true"></textarea>
+            <div class="ruen-editor__foot">
+                <span class="ruen-counter">@InputLength / @MaxChars</span>
+                <div class="ruen-editor__actions">
+                    @if (!string.IsNullOrEmpty(_input))
+                    {
+                        <button type="button" class="ruen-link" @onclick="ClearInput">Очистить</button>
+                    }
+                    <button type="button" class="ruen-primary" @onclick="TranslateAsync" disabled="@_canTranslate">
+                        @if (_busy)
+                        {
+                            <span class="ruen-spinner" aria-hidden="true"></span>
+                            <span>Перевожу…</span>
+                        }
+                        else
+                        {
+                            <span>Перевести</span>
+                        }
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <div class="ruen-error">@_error</div>
+        }
+    </section>
+
+    @if (!string.IsNullOrEmpty(_output))
+    {
+        <section class="ruen-card ruen-result">
+            <div class="ruen-result__head">
+                <div class="ruen-result__meta">
+                    <span class="ruen-result__lang">@SourceLabel → @TargetLabel</span>
+                    @if (!string.IsNullOrEmpty(_engine))
+                    {
+                        <span class="ruen-dot">·</span>
+                        <span class="ruen-result__engine">@_engine</span>
+                    }
+                    @if (_elapsed > 0)
+                    {
+                        <span class="ruen-dot">·</span>
+                        <span class="ruen-result__engine">@_elapsed мс</span>
+                    }
+                    @if (_detected is not null)
+                    {
+                        <span class="ruen-dot">·</span>
+                        <span class="ruen-result__engine">язык: @_detected.Value.ToDisplayName()</span>
+                    }
+                </div>
+                <button type="button" class="ruen-link" @onclick="CopyOutput">
+                    @(_copied ? "Скопировано" : "Копировать")
+                </button>
+            </div>
+            <div class="ruen-output" role="status">@_output</div>
+            <div class="ruen-result__foot">
+                <button type="button" class="ruen-link" @onclick="SwapTexts" title="Подставить перевод в поле ввода">Перевести обратно</button>
+                <button type="button" class="ruen-link" @onclick="SpeakOutput" title="Озвучить перевод">Озвучить</button>
+            </div>
+        </section>
+    }
+
+    <section class="ruen-card ruen-history">
+        <div class="ruen-history__head">
+            <h2>История</h2>
+            @if (_history.Count > 0)
+            {
+                <button type="button" class="ruen-link" @onclick="ClearHistoryAsync">Очистить историю</button>
+            }
+        </div>
+
+        @if (_history.Count == 0)
+        {
+            <p class="ruen-muted">Здесь появятся последние переводы. Они хранятся только на этом устройстве.</p>
+        }
+        else
+        {
+            <ul class="ruen-history__list">
+                @foreach (var item in _history)
+                {
+                    <li class="ruen-history__item">
+                        <button type="button" class="ruen-history__btn" @onclick="() => ReuseAsync(item)">
+                            <span class="ruen-history__pair">@item.SourceLanguage.ToUpperInvariant() → @item.TargetLanguage.ToUpperInvariant()</span>
+                            <span class="ruen-history__source">@item.SourceText</span>
+                            <span class="ruen-history__target">@item.TranslatedText</span>
+                        </button>
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+
+    <footer class="ruen-footer">
+        Перевод выполняется локально моделью Marian (OPUS-MT). Текст не покидает устройство.
+    </footer>
+</div>
+
+@code {
+    private const int MaxChars = 5000;
+    private const string HistoryStorageKey = "ruen.history.v1";
+
+    private string _input = string.Empty;
+    private string _output = string.Empty;
+    private string _error = string.Empty;
+    private string _engine = string.Empty;
+    private Language _source = Language.Russian;
+    private Language _target = Language.English;
+    private bool _auto;
+    private bool _busy;
+    private bool _copied;
+    private bool _modelsReady;
+    private long _elapsed;
+    private Language? _detected;
+    private List<HistoryItem> _history = new();
+
+    private int InputLength => _input?.Length ?? 0;
+
+    private bool _canTranslate => _busy || string.IsNullOrWhiteSpace(_input);
+
+    private string SourceLabel => _auto ? "Авто" : _source.ToDisplayName();
+
+    private string TargetLabel => _auto
+        ? (_detected ?? Language.Russian).Other().ToDisplayName()
+        : _target.ToDisplayName();
+
+    private string _autoTargetLabel => TargetLabel;
+
+    protected override void OnInitialized()
+    {
+        _modelsReady = Translator.IsReady(Language.Russian, Language.English)
+                       || Translator.IsReady(Language.English, Language.Russian);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        try
+        {
+            var json = await JS.InvokeAsync<string?>("ruenTranslator.storageGet", HistoryStorageKey);
+            if (!string.IsNullOrWhiteSpace(json))
+            {
+                var restored = JsonSerializer.Deserialize<List<HistoryItem>>(json);
+                if (restored is { Count: > 0 })
+                {
+                    _history = restored;
+                    StateHasChanged();
+                }
+            }
+        }
+        catch
+        {
+            // Local storage is optional; the translator works without it.
+        }
+    }
+
+    private void OnSourceChanged(ChangeEventArgs args)
+    {
+        if (Enum.TryParse<Language>(args.Value?.ToString(), out var value))
+        {
+            _source = value;
+            if (_source == _target)
+            {
+                _target = _source.Other();
+            }
+        }
+    }
+
+    private void OnTargetChanged(ChangeEventArgs args)
+    {
+        if (Enum.TryParse<Language>(args.Value?.ToString(), out var value))
+        {
+            _target = value;
+            if (_target == _source)
+            {
+                _source = _target.Other();
+            }
+        }
+    }
+
+    private void OnAutoChanged(ChangeEventArgs args)
+    {
+        _auto = args.Value is bool value && value;
+        if (!_auto)
+        {
+            _source = Language.Russian;
+            _target = Language.English;
+        }
+    }
+
+    private void SwapLanguages()
+    {
+        if (_auto)
+        {
+            return;
+        }
+
+        (_source, _target) = (_target, _source);
+        if (!string.IsNullOrEmpty(_output))
+        {
+            (_input, _output) = (_output, string.Empty);
+        }
+    }
+
+    private void SwapTexts()
+    {
+        if (string.IsNullOrEmpty(_output))
+        {
+            return;
+        }
+
+        _input = _output;
+        _output = string.Empty;
+        (_source, _target) = (_target, _source);
+        _auto = false;
+    }
+
+    private void ClearInput()
+    {
+        _input = string.Empty;
+        _output = string.Empty;
+        _error = string.Empty;
+    }
+
+    private async Task OnKeyDown(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter" && (args.CtrlKey || args.MetaKey))
+        {
+            await TranslateAsync();
+        }
+    }
+
+    private async Task TranslateAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        var text = (_input ?? string.Empty).Trim();
+        if (text.Length == 0)
+        {
+            return;
+        }
+
+        if (text.Length > MaxChars)
+        {
+            text = text[..MaxChars];
+        }
+
+        _busy = true;
+        _error = string.Empty;
+        _copied = false;
+        _detected = null;
+        StateHasChanged();
+
+        try
+        {
+            var source = _auto ? LanguageDetector.Detect(text) : _source;
+            var target = _auto ? source.Other() : _target;
+            if (source == target)
+            {
+                target = source.Other();
+            }
+
+            var result = await Translator.TranslateAsync(
+                TranslationRequest.Create(text, source, target, _auto));
+
+            _output = result.TranslatedText;
+            _engine = result.EngineName;
+            _elapsed = result.ElapsedMilliseconds;
+            _detected = _auto ? source : null;
+            _modelsReady = true;
+
+            Remember(text, result.TranslatedText, source, target);
+        }
+        catch (TranslationUnavailableException ex)
+        {
+            _error = ex.Message;
+            _modelsReady = Translator.IsReady(Language.Russian, Language.English)
+                           || Translator.IsReady(Language.English, Language.Russian);
+        }
+        catch (Exception ex)
+        {
+            _error = "Не удалось перевести текст: " + ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+            StateHasChanged();
+        }
+    }
+
+    private void Remember(string sourceText, string translatedText, Language source, Language target)
+    {
+        var item = new HistoryItem
+        {
+            SourceText = sourceText,
+            TranslatedText = translatedText,
+            SourceLanguage = source.ToCode(),
+            TargetLanguage = target.ToCode(),
+            CreatedAt = DateTimeOffset.UtcNow
+        };
+
+        _history.RemoveAll(h => h.SourceText == sourceText && h.SourceLanguage == item.SourceLanguage);
+        _history.Insert(0, item);
+        if (_history.Count > 20)
+        {
+            _history.RemoveRange(20, _history.Count - 20);
+        }
+
+        _ = PersistHistoryAsync();
+    }
+
+    private async Task ReuseAsync(HistoryItem item)
+    {
+        _input = item.SourceText;
+        LanguageExtensions.TryFromCode(item.SourceLanguage, out var source);
+        LanguageExtensions.TryFromCode(item.TargetLanguage, out var target);
+        _source = source;
+        _target = target;
+        _auto = false;
+        _output = string.Empty;
+        await Task.CompletedTask;
+    }
+
+    private async Task ClearHistoryAsync()
+    {
+        _history.Clear();
+        try
+        {
+            await JS.InvokeVoidAsync("ruenTranslator.storageSet", HistoryStorageKey, "[]");
+        }
+        catch
+        {
+            // Ignore storage errors.
+        }
+    }
+
+    private async Task PersistHistoryAsync()
+    {
+        try
+        {
+            var json = JsonSerializer.Serialize(_history);
+            await JS.InvokeVoidAsync("ruenTranslator.storageSet", HistoryStorageKey, json);
+        }
+        catch
+        {
+            // Ignore storage errors.
+        }
+    }
+
+    private async Task CopyOutput()
+    {
+        if (string.IsNullOrEmpty(_output))
+        {
+            return;
+        }
+
+        try
+        {
+            var ok = await JS.InvokeAsync<bool>("ruenTranslator.copy", _output);
+            _copied = ok;
+            if (ok)
+            {
+                StateHasChanged();
+                await Task.Delay(1500);
+                _copied = false;
+                StateHasChanged();
+            }
+        }
+        catch
+        {
+            _error = "Не удалось скопировать текст.";
+        }
+    }
+
+    private async Task SpeakOutput()
+    {
+        if (string.IsNullOrEmpty(_output))
+        {
+            return;
+        }
+
+        try
+        {
+            var code = _target.ToCode();
+            await JS.InvokeVoidAsync("ruenTranslator.speak", _output, code);
+        }
+        catch
+        {
+            _error = "Озвучивание недоступно на этом устройстве.";
+        }
+    }
+}

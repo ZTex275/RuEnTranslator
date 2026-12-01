@@ -1,0 +1,20 @@
+bin/
+obj/
+artifacts/
+publish/
+
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+# Downloaded neural models are fetched with scripts/fetch-models.sh
+models/
+
+# Android signing material and build output
+signing/
+*.keystore
+*.apk
+*.aab
+*.jks

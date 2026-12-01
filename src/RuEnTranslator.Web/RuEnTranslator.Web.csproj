@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>RuEnTranslator.Web</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\RuEnTranslator.Core\RuEnTranslator.Core.csproj" />
+    <ProjectReference Include="..\RuEnTranslator.SharedUI\RuEnTranslator.SharedUI.csproj" />
+  </ItemGroup>
+
+</Project>

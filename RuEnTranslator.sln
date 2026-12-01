@@ -1,0 +1,50 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{22062AC7-F44E-462A-A7FE-BCEA4D47463B}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RuEnTranslator.Core", "src\RuEnTranslator.Core\RuEnTranslator.Core.csproj", "{CC8C4151-B0DF-4552-A412-4B2DA987ECBA}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RuEnTranslator.SharedUI", "src\RuEnTranslator.SharedUI\RuEnTranslator.SharedUI.csproj", "{39C53548-026C-43DA-BA93-EEA8A3A44960}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RuEnTranslator.Web", "src\RuEnTranslator.Web\RuEnTranslator.Web.csproj", "{15F8264D-B8B6-403F-8CBA-930640F8DD89}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{860010B5-F08F-4CCF-9114-D84FD6F3B5ED}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RuEnTranslator.Tests", "tests\RuEnTranslator.Tests\RuEnTranslator.Tests.csproj", "{0F0D2B43-08EF-45AB-A644-68691D9BD562}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{CC8C4151-B0DF-4552-A412-4B2DA987ECBA}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{CC8C4151-B0DF-4552-A412-4B2DA987ECBA}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{CC8C4151-B0DF-4552-A412-4B2DA987ECBA}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{CC8C4151-B0DF-4552-A412-4B2DA987ECBA}.Release|Any CPU.Build.0 = Release|Any CPU
+		{39C53548-026C-43DA-BA93-EEA8A3A44960}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{39C53548-026C-43DA-BA93-EEA8A3A44960}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{39C53548-026C-43DA-BA93-EEA8A3A44960}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{39C53548-026C-43DA-BA93-EEA8A3A44960}.Release|Any CPU.Build.0 = Release|Any CPU
+		{15F8264D-B8B6-403F-8CBA-930640F8DD89}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{15F8264D-B8B6-403F-8CBA-930640F8DD89}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{15F8264D-B8B6-403F-8CBA-930640F8DD89}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{15F8264D-B8B6-403F-8CBA-930640F8DD89}.Release|Any CPU.Build.0 = Release|Any CPU
+		{0F0D2B43-08EF-45AB-A644-68691D9BD562}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{0F0D2B43-08EF-45AB-A644-68691D9BD562}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{0F0D2B43-08EF-45AB-A644-68691D9BD562}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{0F0D2B43-08EF-45AB-A644-68691D9BD562}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{CC8C4151-B0DF-4552-A412-4B2DA987ECBA} = {22062AC7-F44E-462A-A7FE-BCEA4D47463B}
+		{39C53548-026C-43DA-BA93-EEA8A3A44960} = {22062AC7-F44E-462A-A7FE-BCEA4D47463B}
+		{15F8264D-B8B6-403F-8CBA-930640F8DD89} = {22062AC7-F44E-462A-A7FE-BCEA4D47463B}
+		{0F0D2B43-08EF-45AB-A644-68691D9BD562} = {860010B5-F08F-4CCF-9114-D84FD6F3B5ED}
+	EndGlobalSection
+EndGlobal
