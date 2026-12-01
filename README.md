@@ -91,7 +91,10 @@ dotnet publish src/RuEnTranslator.Maui/RuEnTranslator.Maui.csproj \
 
 - при push в `master`/`main` и в pull request — APK доступен как артефакт сборки;
 - при push тега вида `v1.0.0` — APK дополнительно прикрепляется к GitHub Release;
+- при публикации релиза (Release → Publish release) — APK собирается из тега и прикрепляется к этому релизу;
 - вручную через вкладку Actions (Run workflow).
+
+Workflow имеет права `contents: write`, без них прикрепление APK к релизу падает с ошибкой доступа.
 
 Workflow сам ставит .NET 8 и workload `maui-android`, кэширует NuGet и модели, скачивает модели через `scripts/fetch-models.sh` и публикует APK. Модели в репозиторий не коммитятся.
 
