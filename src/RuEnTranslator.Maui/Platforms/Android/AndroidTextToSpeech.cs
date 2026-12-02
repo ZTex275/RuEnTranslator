@@ -1,9 +1,9 @@
 #if ANDROID
 using Android.OS;
-using Java.Util;
 using Microsoft.Maui.ApplicationModel;
 using RuEnTranslator.Core.Models;
 using AndroidTts = Android.Speech.Tts;
+using AndroidLocale = Java.Util.Locale;
 using CoreTts = RuEnTranslator.Core.Services.ITextToSpeech;
 
 namespace RuEnTranslator.Maui;
@@ -28,11 +28,11 @@ public sealed class AndroidTextToSpeech : Java.Lang.Object, CoreTts, AndroidTts.
         await MainThread.InvokeOnMainThreadAsync(() =>
         {
             var engine = _engine ?? throw new InvalidOperationException("Синтезатор речи не запущен.");
-            var locale = Locale.ForLanguageTag(language.ToTtsLocale());
+            var locale = AndroidLocale.ForLanguageTag(language.ToTtsLocale());
             var availability = engine.SetLanguage(locale);
             if (availability is AndroidTts.LanguageAvailableResult.NotSupported or AndroidTts.LanguageAvailableResult.MissingData)
             {
-                engine.SetLanguage(Locale.Default);
+                engine.SetLanguage(AndroidLocale.Default);
             }
 
             engine.SetSpeechRate(0.95f);
