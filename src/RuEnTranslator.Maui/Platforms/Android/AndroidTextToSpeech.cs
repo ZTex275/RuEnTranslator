@@ -1,17 +1,17 @@
 #if ANDROID
 using Android.OS;
-using Android.Speech.Tts;
 using Java.Util;
 using Microsoft.Maui.ApplicationModel;
 using RuEnTranslator.Core.Models;
-using RuEnTranslator.Core.Services;
+using AndroidTts = Android.Speech.Tts;
+using CoreTts = RuEnTranslator.Core.Services.ITextToSpeech;
 
 namespace RuEnTranslator.Maui;
 
-public sealed class AndroidTextToSpeech : Java.Lang.Object, ITextToSpeech, TextToSpeech.IOnInitListener
+public sealed class AndroidTextToSpeech : Java.Lang.Object, CoreTts, AndroidTts.TextToSpeech.IOnInitListener
 {
     private readonly SemaphoreSlim _initGate = new(1, 1);
-    private TextToSpeech? _engine;
+    private AndroidTts.TextToSpeech? _engine;
     private TaskCompletionSource<bool>? _initCompletion;
     private string? _initError;
     private bool _initialized;
@@ -30,20 +30,20 @@ public sealed class AndroidTextToSpeech : Java.Lang.Object, ITextToSpeech, TextT
             var engine = _engine ?? throw new InvalidOperationException("Синтезатор речи не запущен.");
             var locale = Locale.ForLanguageTag(language.ToTtsLocale());
             var availability = engine.SetLanguage(locale);
-            if (availability is LanguageAvailableResult.NotSupported or LanguageAvailableResult.MissingData)
+            if (availability is AndroidTts.LanguageAvailableResult.NotSupported or AndroidTts.LanguageAvailableResult.MissingData)
             {
                 engine.SetLanguage(Locale.Default);
             }
 
             engine.SetSpeechRate(0.95f);
             engine.Stop();
-            engine.Speak(text, QueueMode.Flush, new Bundle(), Guid.NewGuid().ToString());
+            engine.Speak(text, AndroidTts.QueueMode.Flush, new Bundle(), Guid.NewGuid().ToString());
         }).ConfigureAwait(false);
     }
 
-    public void OnInit(OperationResult status)
+    public void OnInit(AndroidTts.OperationResult status)
     {
-        if (status == OperationResult.Success)
+        if (status == AndroidTts.OperationResult.Success)
         {
             _initCompletion?.TrySetResult(true);
             return;
@@ -77,7 +77,7 @@ public sealed class AndroidTextToSpeech : Java.Lang.Object, ITextToSpeech, TextT
 
             await MainThread.InvokeOnMainThreadAsync(() =>
             {
-                _engine = new TextToSpeech(Android.App.Application.Context, this);
+                _engine = new AndroidTts.TextToSpeech(Android.App.Application.Context, this);
             }).ConfigureAwait(false);
 
             var delay = Task.Delay(TimeSpan.FromSeconds(10), cancellationToken);

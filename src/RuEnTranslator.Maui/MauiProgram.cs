@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using RuEnTranslator.Core;
 using RuEnTranslator.Core.Services;
 using RuEnTranslator.SharedUI.Services;
+using CoreTts = RuEnTranslator.Core.Services.ITextToSpeech;
 
 namespace RuEnTranslator.Maui;
 
@@ -19,9 +20,9 @@ public static class MauiProgram
         });
 
 #if ANDROID
-        builder.Services.AddSingleton<ITextToSpeech, AndroidTextToSpeech>();
+        builder.Services.AddSingleton<CoreTts, AndroidTextToSpeech>();
 #else
-        builder.Services.AddSingleton<ITextToSpeech, JsTextToSpeech>();
+        builder.Services.AddSingleton<CoreTts, JsTextToSpeech>();
 #endif
 
 #if DEBUG
