@@ -14,8 +14,8 @@
 
     <ApplicationTitle>Офлайн-переводчик</ApplicationTitle>
     <ApplicationId>com.ztex275.ruentranslator</ApplicationId>
-    <ApplicationDisplayVersion>1.1</ApplicationDisplayVersion>
-    <ApplicationVersion>2</ApplicationVersion>
+    <ApplicationDisplayVersion>1.2</ApplicationDisplayVersion>
+    <ApplicationVersion>3</ApplicationVersion>
 
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">24.0</SupportedOSPlatformVersion>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</SupportedOSPlatformVersion>
@@ -56,7 +56,7 @@
   </ItemGroup>
 
   <Target Name="CheckModels" BeforeTargets="PrepareForBuild">
-    <Error Condition="!Exists('../../models/opus-mt-ru-en/onnx/encoder_model_quantized.onnx') or !Exists('../../models/opus-mt-en-ru/onnx/encoder_model_quantized.onnx')"
+    <Error Condition="!Exists('../../models/opus-mt-ru-en/onnx/encoder_model_quantized.onnx') or !Exists('../../models/opus-mt-en-ru/onnx/encoder_model_quantized.onnx') or !Exists('../../models/opus-mt-mul-en/onnx/encoder_model_quantized.onnx') or !Exists('../../models/opus-mt-en-mul/onnx/encoder_model_quantized.onnx')"
            Text="Модели не найдены. Запустите ./scripts/fetch-models.sh перед сборкой." />
   </Target>
 
@@ -78,6 +78,24 @@
     <MauiAsset Include="../../models/opus-mt-en-ru/vocab.json" LogicalName="models/opus-mt-en-ru/vocab.json" />
     <MauiAsset Include="../../models/opus-mt-en-ru/onnx/encoder_model_quantized.onnx" LogicalName="models/opus-mt-en-ru/onnx/encoder_model_quantized.onnx" />
     <MauiAsset Include="../../models/opus-mt-en-ru/onnx/decoder_model_quantized.onnx" LogicalName="models/opus-mt-en-ru/onnx/decoder_model_quantized.onnx" />
+
+    <MauiAsset Include="../../models/opus-mt-mul-en/config.json" LogicalName="models/opus-mt-mul-en/config.json" />
+    <MauiAsset Include="../../models/opus-mt-mul-en/generation_config.json" LogicalName="models/opus-mt-mul-en/generation_config.json" />
+    <MauiAsset Include="../../models/opus-mt-mul-en/source.spm" LogicalName="models/opus-mt-mul-en/source.spm" />
+    <MauiAsset Include="../../models/opus-mt-mul-en/target.spm" LogicalName="models/opus-mt-mul-en/target.spm" />
+    <MauiAsset Include="../../models/opus-mt-mul-en/tokenizer_config.json" LogicalName="models/opus-mt-mul-en/tokenizer_config.json" />
+    <MauiAsset Include="../../models/opus-mt-mul-en/vocab.json" LogicalName="models/opus-mt-mul-en/vocab.json" />
+    <MauiAsset Include="../../models/opus-mt-mul-en/onnx/encoder_model_quantized.onnx" LogicalName="models/opus-mt-mul-en/onnx/encoder_model_quantized.onnx" />
+    <MauiAsset Include="../../models/opus-mt-mul-en/onnx/decoder_model_quantized.onnx" LogicalName="models/opus-mt-mul-en/onnx/decoder_model_quantized.onnx" />
+
+    <MauiAsset Include="../../models/opus-mt-en-mul/config.json" LogicalName="models/opus-mt-en-mul/config.json" />
+    <MauiAsset Include="../../models/opus-mt-en-mul/generation_config.json" LogicalName="models/opus-mt-en-mul/generation_config.json" />
+    <MauiAsset Include="../../models/opus-mt-en-mul/source.spm" LogicalName="models/opus-mt-en-mul/source.spm" />
+    <MauiAsset Include="../../models/opus-mt-en-mul/target.spm" LogicalName="models/opus-mt-en-mul/target.spm" />
+    <MauiAsset Include="../../models/opus-mt-en-mul/tokenizer_config.json" LogicalName="models/opus-mt-en-mul/tokenizer_config.json" />
+    <MauiAsset Include="../../models/opus-mt-en-mul/vocab.json" LogicalName="models/opus-mt-en-mul/vocab.json" />
+    <MauiAsset Include="../../models/opus-mt-en-mul/onnx/encoder_model_quantized.onnx" LogicalName="models/opus-mt-en-mul/onnx/encoder_model_quantized.onnx" />
+    <MauiAsset Include="../../models/opus-mt-en-mul/onnx/decoder_model_quantized.onnx" LogicalName="models/opus-mt-en-mul/onnx/decoder_model_quantized.onnx" />
   </ItemGroup>
 
 </Project>

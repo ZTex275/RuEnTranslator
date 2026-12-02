@@ -34,18 +34,22 @@ public sealed class TranslationService
 
     public IReadOnlyList<EngineStatus> GetStatus() =>
         _repository.Models
-            .Select(model =>
-            {
-                var engine = GetOrCreateEngine(model);
-                return new EngineStatus(model.DirectionId, engine.DisplayName, engine.IsAvailable);
-            })
+            .Select(model => new EngineStatus(model.DirectionId, "Нейросеть Marian (офлайн)", model.IsComplete))
             .ToList();
 
     public bool IsReady(Language source, Language target)
     {
-        var model = _repository.Find(source, target);
-        return model is not null && GetOrCreateEngine(model).IsAvailable;
+        var route = TranslationRoutePlanner.Build(_repository, source, target);
+        if (route is null)
+        {
+            return false;
+        }
+
+        return route.All(step => GetOrCreateEngine(step.Model).IsAvailable);
     }
+
+    public bool CanTranslate(Language source, Language target) =>
+        TranslationRoutePlanner.HasRoute(_repository, source, target);
 
     public async Task<TranslationResult> TranslateAsync(
         TranslationRequest request,
@@ -83,39 +87,66 @@ public sealed class TranslationService
             };
         }
 
-        var adjusted = request with { SourceLanguage = source, TargetLanguage = target };
         var cacheKey = $"{source.ToCode()}|{target.ToCode()}|{text}";
         if (_cache.TryGetValue(cacheKey, out var cached))
         {
             return cached;
         }
 
-        var model = _repository.Find(source, target);
-        if (model is null)
+        var route = TranslationRoutePlanner.Build(_repository, source, target);
+        if (route is null || route.Count == 0)
         {
             throw new TranslationUnavailableException(
                 $"Офлайн-модель {source.ToCode()}→{target.ToCode()} не найдена. " +
                 "Проверьте папку models и повторите попытку.");
         }
 
-        var engine = GetOrCreateEngine(model);
-        if (!engine.IsAvailable)
+        var engines = new List<(TranslationStep Step, ITranslationEngine Engine)>(route.Count);
+        foreach (var step in route)
         {
-            var detail = (engine as MarianOnnxEngine)?.InitializationError;
-            throw new TranslationUnavailableException(
-                detail is null
-                    ? $"Модель {model.DirectionId} ещё не готова. Попробуйте через несколько секунд."
-                    : $"Модель {model.DirectionId} не загрузилась: {detail}");
+            var engine = GetOrCreateEngine(step.Model);
+            if (!engine.IsAvailable)
+            {
+                var detail = (engine as MarianOnnxEngine)?.InitializationError;
+                throw new TranslationUnavailableException(
+                    detail is null
+                        ? $"Модель {step.Model.DirectionId} ещё не готова. Попробуйте через несколько секунд."
+                        : $"Модель {step.Model.DirectionId} не загрузилась: {detail}");
+            }
+
+            engines.Add((step, engine));
         }
 
         var stopwatch = Stopwatch.StartNew();
-        var result = await engine.TranslateAsync(adjusted, cancellationToken).ConfigureAwait(false);
+        var currentText = text;
+        var warnings = new List<string>();
+
+        foreach (var (step, engine) in engines)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var stepRequest = TranslationRequest.Create(
+                currentText,
+                step.SourceLanguage,
+                step.TargetLanguage);
+            var stepResult = await engine.TranslateAsync(stepRequest, cancellationToken).ConfigureAwait(false);
+            currentText = stepResult.TranslatedText;
+            warnings.AddRange(stepResult.Warnings);
+        }
+
         stopwatch.Stop();
 
-        if (result.ElapsedMilliseconds == 0)
+        var result = new TranslationResult
         {
-            result = result with { ElapsedMilliseconds = stopwatch.ElapsedMilliseconds };
-        }
+            SourceText = text,
+            TranslatedText = currentText,
+            SourceLanguage = source,
+            TargetLanguage = target,
+            EngineName = engines.Count > 1
+                ? "Нейросеть Marian (офлайн, через английский)"
+                : "Нейросеть Marian (офлайн)",
+            ElapsedMilliseconds = stopwatch.ElapsedMilliseconds,
+            Warnings = warnings
+        };
 
         StoreInCache(cacheKey, result);
         _logger?.LogDebug("Перевод {Source}->{Target}: {Length} символов за {Elapsed} мс",

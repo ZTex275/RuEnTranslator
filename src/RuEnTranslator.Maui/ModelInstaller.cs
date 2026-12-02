@@ -4,7 +4,7 @@ namespace RuEnTranslator.Maui;
 
 internal static class ModelInstaller
 {
-    private const string ReadyMarker = ".models-ready-v2";
+    private const string ReadyMarker = ".models-ready-v3";
 
     private static readonly object Sync = new();
     private static string? _modelsRoot;
@@ -26,7 +26,23 @@ internal static class ModelInstaller
         "opus-mt-en-ru/tokenizer_config.json",
         "opus-mt-en-ru/vocab.json",
         "opus-mt-en-ru/onnx/encoder_model_quantized.onnx",
-        "opus-mt-en-ru/onnx/decoder_model_quantized.onnx"
+        "opus-mt-en-ru/onnx/decoder_model_quantized.onnx",
+        "opus-mt-mul-en/config.json",
+        "opus-mt-mul-en/generation_config.json",
+        "opus-mt-mul-en/source.spm",
+        "opus-mt-mul-en/target.spm",
+        "opus-mt-mul-en/tokenizer_config.json",
+        "opus-mt-mul-en/vocab.json",
+        "opus-mt-mul-en/onnx/encoder_model_quantized.onnx",
+        "opus-mt-mul-en/onnx/decoder_model_quantized.onnx",
+        "opus-mt-en-mul/config.json",
+        "opus-mt-en-mul/generation_config.json",
+        "opus-mt-en-mul/source.spm",
+        "opus-mt-en-mul/target.spm",
+        "opus-mt-en-mul/tokenizer_config.json",
+        "opus-mt-en-mul/vocab.json",
+        "opus-mt-en-mul/onnx/encoder_model_quantized.onnx",
+        "opus-mt-en-mul/onnx/decoder_model_quantized.onnx"
     };
 
     public static string EnsureModels()

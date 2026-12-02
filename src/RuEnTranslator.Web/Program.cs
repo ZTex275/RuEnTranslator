@@ -1,4 +1,6 @@
 using RuEnTranslator.Core;
+using RuEnTranslator.Core.Services;
+using RuEnTranslator.SharedUI.Services;
 using RuEnTranslator.Web.Components;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -16,6 +18,8 @@ builder.Services.AddRuEnTranslatorCore(options =>
 {
     options.ModelRootDirectory = modelRoot;
 });
+
+builder.Services.AddSingleton<ITextToSpeech, JsTextToSpeech>();
 
 var app = builder.Build();
 

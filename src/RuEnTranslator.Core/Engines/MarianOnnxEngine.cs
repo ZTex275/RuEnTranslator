@@ -69,11 +69,7 @@ public sealed class MarianOnnxEngine : ITranslationEngine, IDisposable
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        if (request.SourceLanguage != SourceLanguage || request.TargetLanguage != TargetLanguage)
-        {
-            throw new InvalidOperationException(
-                $"Движок {Id} переводит только {_paths.DirectionId}.");
-        }
+        ValidateRequest(request);
 
         var text = request.Text ?? string.Empty;
         if (string.IsNullOrWhiteSpace(text))
@@ -82,8 +78,8 @@ public sealed class MarianOnnxEngine : ITranslationEngine, IDisposable
             {
                 SourceText = text,
                 TranslatedText = string.Empty,
-                SourceLanguage = SourceLanguage,
-                TargetLanguage = TargetLanguage,
+                SourceLanguage = request.SourceLanguage,
+                TargetLanguage = request.TargetLanguage,
                 EngineName = DisplayName
             };
         }
@@ -102,6 +98,10 @@ public sealed class MarianOnnxEngine : ITranslationEngine, IDisposable
         {
             EnsureInitialized();
 
+            var prefix = _paths.Kind == MarianModelKind.EnglishToMulti
+                ? $">>{request.TargetLanguage.ToOpusToken()}<<"
+                : null;
+
             var lines = TextSegmenter.SplitIntoLines(text);
             var translatedLines = new List<string>(lines.Count);
 
@@ -119,7 +119,7 @@ public sealed class MarianOnnxEngine : ITranslationEngine, IDisposable
                 var translatedSentences = new List<string>(sentences.Count);
                 foreach (var sentence in sentences)
                 {
-                    translatedSentences.Add(TranslateSegment(sentence, warnings));
+                    translatedSentences.Add(TranslateSegment(sentence, prefix, warnings));
                 }
 
                 translatedLines.Add(string.Join(' ', translatedSentences));
@@ -132,8 +132,8 @@ public sealed class MarianOnnxEngine : ITranslationEngine, IDisposable
             {
                 SourceText = text,
                 TranslatedText = result,
-                SourceLanguage = SourceLanguage,
-                TargetLanguage = TargetLanguage,
+                SourceLanguage = request.SourceLanguage,
+                TargetLanguage = request.TargetLanguage,
                 EngineName = DisplayName,
                 ElapsedMilliseconds = stopwatch.ElapsedMilliseconds,
                 Warnings = warnings
@@ -150,15 +150,29 @@ public sealed class MarianOnnxEngine : ITranslationEngine, IDisposable
         }
     }
 
-    private string TranslateSegment(string segment, List<string> warnings)
+    private string TranslateSegment(string segment, string? prefix, List<string> warnings)
     {
-        if (_options.EnableCaching && _segmentCache.TryGetValue(segment, out var cached))
+        var cacheKey = prefix is null ? segment : $"{prefix} {segment}";
+
+        if (_options.EnableCaching && _segmentCache.TryGetValue(cacheKey, out var cached))
         {
             return cached;
         }
 
+        var ids = new List<long>(segment.Length + 2);
+        if (prefix is not null)
+        {
+            if (_tokenToId!.TryGetValue(prefix, out var prefixId))
+            {
+                ids.Add(prefixId);
+            }
+            else
+            {
+                warnings.Add($"Не найден языковой маркер {prefix}.");
+            }
+        }
+
         var tokens = _sourceTokenizer!.EncodeToTokens(segment, out _);
-        var ids = new List<long>(tokens.Count + 1);
         foreach (var token in tokens)
         {
             if (_tokenToId!.TryGetValue(token.Value, out var id))
@@ -196,7 +210,7 @@ public sealed class MarianOnnxEngine : ITranslationEngine, IDisposable
                 _segmentCache.Clear();
             }
 
-            _segmentCache.TryAdd(segment, translated);
+            _segmentCache.TryAdd(cacheKey, translated);
         }
 
         return translated;
@@ -319,6 +333,38 @@ public sealed class MarianOnnxEngine : ITranslationEngine, IDisposable
 
         FlushTargetIds();
         return plain.ToString().Trim();
+    }
+
+    private void ValidateRequest(TranslationRequest request)
+    {
+        switch (_paths.Kind)
+        {
+            case MarianModelKind.Direct:
+                if (request.SourceLanguage != _paths.SourceLanguage ||
+                    request.TargetLanguage != _paths.TargetLanguage)
+                {
+                    throw new InvalidOperationException(
+                        $"Движок {Id} переводит только {_paths.DirectionId}.");
+                }
+
+                break;
+            case MarianModelKind.MultiToEnglish:
+                if (request.TargetLanguage != Language.English)
+                {
+                    throw new InvalidOperationException(
+                        $"Движок {Id} переводит только на английский.");
+                }
+
+                break;
+            case MarianModelKind.EnglishToMulti:
+                if (request.SourceLanguage != Language.English)
+                {
+                    throw new InvalidOperationException(
+                        $"Движок {Id} переводит только с английского.");
+                }
+
+                break;
+        }
     }
 
     private void EnsureInitialized()

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using RuEnTranslator.Core.Engines;
 using RuEnTranslator.Core.Services;
 
@@ -31,6 +32,7 @@ public static class ServiceCollectionExtensions
         var options = new TranslatorCoreOptions();
         configure(options);
 
+        services.TryAddSingleton<ITextToSpeech, NoopTextToSpeech>();
         services.AddSingleton(new ModelRepository(options.ModelRootDirectory));
         services.AddSingleton(new MarianOnnxEngineOptions
         {

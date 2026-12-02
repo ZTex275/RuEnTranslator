@@ -45,8 +45,16 @@ public sealed class ModelRepository
 
     public bool HasAnyModel => Models.Count > 0;
 
-    public MarianModelPaths? Find(Language source, Language target) =>
-        Models.FirstOrDefault(m => m.SourceLanguage == source && m.TargetLanguage == target);
+    public MarianModelPaths? FindDirect(Language source, Language target) =>
+        Models.FirstOrDefault(m => m.Kind == MarianModelKind.Direct
+                                   && m.SourceLanguage == source
+                                   && m.TargetLanguage == target);
+
+    public MarianModelPaths? FindMultiToEnglish() =>
+        Models.FirstOrDefault(m => m.Kind == MarianModelKind.MultiToEnglish);
+
+    public MarianModelPaths? FindEnglishToMulti() =>
+        Models.FirstOrDefault(m => m.Kind == MarianModelKind.EnglishToMulti);
 
     public IReadOnlyList<MarianModelPaths> Refresh()
     {
@@ -68,61 +76,130 @@ public sealed class ModelRepository
         var result = new List<MarianModelPaths>();
         foreach (var directory in Directory.EnumerateDirectories(root).OrderBy(d => d, StringComparer.Ordinal))
         {
-            var languages = ResolveLanguages(directory);
-            if (languages is null)
+            var model = CreateModel(directory);
+            if (model is not null && model.IsComplete)
             {
-                continue;
-            }
-
-            var paths = new MarianModelPaths
-            {
-                Directory = directory,
-                SourceLanguage = languages.Value.Source,
-                TargetLanguage = languages.Value.Target
-            };
-
-            if (paths.IsComplete)
-            {
-                result.Add(paths);
+                result.Add(model);
             }
         }
 
         return result;
     }
 
-    private static (Language Source, Language Target)? ResolveLanguages(string directory)
+    private static MarianModelPaths? CreateModel(string directory)
+    {
+        var pair = ReadTokenizerConfig(directory) ?? ParseDirectoryName(directory);
+        if (pair is null)
+        {
+            return null;
+        }
+
+        var (sourceCode, targetCode) = pair.Value;
+
+        if (IsMultilingual(sourceCode) && IsEnglish(targetCode))
+        {
+            return new MarianModelPaths
+            {
+                Directory = directory,
+                Kind = MarianModelKind.MultiToEnglish,
+                SourceLanguage = Language.English,
+                TargetLanguage = Language.English
+            };
+        }
+
+        if (IsEnglish(sourceCode) && IsMultilingual(targetCode))
+        {
+            return new MarianModelPaths
+            {
+                Directory = directory,
+                Kind = MarianModelKind.EnglishToMulti,
+                SourceLanguage = Language.English,
+                TargetLanguage = Language.English
+            };
+        }
+
+        if (LanguageExtensions.TryFromCode(sourceCode, out var source) &&
+            LanguageExtensions.TryFromCode(targetCode, out var target) &&
+            source != target)
+        {
+            return new MarianModelPaths
+            {
+                Directory = directory,
+                Kind = MarianModelKind.Direct,
+                SourceLanguage = source,
+                TargetLanguage = target
+            };
+        }
+
+        return null;
+    }
+
+    private static bool IsMultilingual(string? code) =>
+        string.Equals(code?.Trim(), "mul", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(code?.Trim(), "multi", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsEnglish(string? code) =>
+        string.Equals(code?.Trim(), "en", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(code?.Trim(), "eng", StringComparison.OrdinalIgnoreCase);
+
+    private static (string Source, string Target)? ReadTokenizerConfig(string directory)
     {
         var tokenizerConfig = Path.Combine(directory, "tokenizer_config.json");
-        if (File.Exists(tokenizerConfig))
+        if (!File.Exists(tokenizerConfig))
         {
-            try
+            return null;
+        }
+
+        try
+        {
+            using var stream = File.OpenRead(tokenizerConfig);
+            using var document = JsonDocument.Parse(stream);
+            if (document.RootElement.TryGetProperty("source_lang", out var sourceElement) &&
+                document.RootElement.TryGetProperty("target_lang", out var targetElement))
             {
-                using var stream = File.OpenRead(tokenizerConfig);
-                using var document = JsonDocument.Parse(stream);
-                if (document.RootElement.TryGetProperty("source_lang", out var sourceElement) &&
-                    document.RootElement.TryGetProperty("target_lang", out var targetElement) &&
-                    LanguageExtensions.TryFromCode(sourceElement.GetString(), out var source) &&
-                    LanguageExtensions.TryFromCode(targetElement.GetString(), out var target) &&
-                    source != target)
+                var source = sourceElement.GetString();
+                var target = targetElement.GetString();
+                if (!string.IsNullOrWhiteSpace(source) && !string.IsNullOrWhiteSpace(target))
                 {
                     return (source, target);
                 }
             }
-            catch (JsonException)
-            {
-                // Fall back to parsing the directory name.
-            }
+        }
+        catch (JsonException)
+        {
+            // Fall back to parsing the directory name.
         }
 
+        return null;
+    }
+
+    private static (string Source, string Target)? ParseDirectoryName(string directory)
+    {
         var name = Path.GetFileName(directory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        if (name.Contains("-en-mul", StringComparison.OrdinalIgnoreCase) &&
+            name.Contains("opus-mt", StringComparison.OrdinalIgnoreCase))
+        {
+            return ("eng", "mul");
+        }
+
+        if (name.Contains("-mul-en", StringComparison.OrdinalIgnoreCase) &&
+            name.Contains("opus-mt", StringComparison.OrdinalIgnoreCase))
+        {
+            return ("mul", "eng");
+        }
+
         var parts = name.Split('-', StringSplitOptions.RemoveEmptyEntries);
         for (var i = 0; i < parts.Length - 1; i++)
         {
-            if (LanguageExtensions.TryFromCode(parts[i], out var source) &&
-                LanguageExtensions.TryFromCode(parts[i + 1], out var target) &&
-                source != target)
+            var left = parts[i];
+            var right = parts[i + 1];
+            if ((IsEnglish(left) && IsMultilingual(right)) ||
+                (IsMultilingual(left) && IsEnglish(right)) ||
+                (LanguageExtensions.TryFromCode(left, out var source) &&
+                 LanguageExtensions.TryFromCode(right, out var target) &&
+                 source != target))
             {
-                return (source, target);
+                return (left, right);
             }
         }
 

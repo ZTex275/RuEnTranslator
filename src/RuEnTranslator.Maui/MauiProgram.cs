@@ -1,5 +1,7 @@
 using Microsoft.Extensions.Logging;
 using RuEnTranslator.Core;
+using RuEnTranslator.Core.Services;
+using RuEnTranslator.SharedUI.Services;
 
 namespace RuEnTranslator.Maui;
 
@@ -15,6 +17,12 @@ public static class MauiProgram
         {
             options.ModelRootDirectory = ModelInstaller.EnsureModels();
         });
+
+#if ANDROID
+        builder.Services.AddSingleton<ITextToSpeech, AndroidTextToSpeech>();
+#else
+        builder.Services.AddSingleton<ITextToSpeech, JsTextToSpeech>();
+#endif
 
 #if DEBUG
         builder.Services.AddBlazorWebViewDeveloperTools();

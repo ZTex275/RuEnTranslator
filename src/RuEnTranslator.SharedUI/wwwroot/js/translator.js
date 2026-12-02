@@ -52,20 +52,21 @@ window.ruenTranslator = (function () {
         }
     }
 
-    function speak(text, language) {
-        if (!text || !('speechSynthesis' in window)) {
-            return;
+    function speak(text, locale) {
+        if (!text) {
+            return false;
         }
 
-        try {
-            window.speechSynthesis.cancel();
-            var utterance = new SpeechSynthesisUtterance(text);
-            utterance.lang = language === 'ru' ? 'ru-RU' : 'en-US';
-            utterance.rate = 0.95;
-            window.speechSynthesis.speak(utterance);
-        } catch (e) {
-            // Speech is optional.
+        if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
+            throw new Error('Speech synthesis is not available in this browser.');
         }
+
+        window.speechSynthesis.cancel();
+        var utterance = new SpeechSynthesisUtterance(text);
+        utterance.lang = locale || 'en-US';
+        utterance.rate = 0.95;
+        window.speechSynthesis.speak(utterance);
+        return true;
     }
 
     return {

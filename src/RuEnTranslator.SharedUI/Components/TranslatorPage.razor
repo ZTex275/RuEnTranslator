@@ -1,4 +1,5 @@
 @inject TranslationService Translator
+@inject ITextToSpeech Tts
 @inject IJSRuntime JS
 
 <div class="ruen-shell">
@@ -7,12 +8,12 @@
             <div class="ruen-logo" aria-hidden="true">Я↔A</div>
             <div>
                 <h1>Офлайн-переводчик</h1>
-                <p>Русский ↔ English · нейросеть работает на устройстве</p>
+                <p>Десятки языков · нейросеть работает на устройстве</p>
             </div>
         </div>
         <div class="ruen-badges">
             <span class="ruen-badge ruen-badge-offline" title="Интернет не используется">Офлайн</span>
-            <span class="ruen-badge">RU · EN</span>
+            <span class="ruen-badge">@LanguageCatalog.All.Count языков</span>
         </div>
     </header>
 
@@ -34,8 +35,10 @@
                 else
                 {
                     <select class="ruen-select" value="@_source" @onchange="OnSourceChanged" aria-label="Исходный язык">
-                        <option value="@Language.Russian">Русский</option>
-                        <option value="@Language.English">English</option>
+                        @foreach (var item in LanguageCatalog.All)
+                        {
+                            <option value="@item.Language">@item.DisplayName</option>
+                        }
                     </select>
                 }
             </div>
@@ -44,17 +47,12 @@
 
             <div class="ruen-lang ruen-lang--right">
                 <span class="ruen-lang__label">На язык</span>
-                @if (_auto)
-                {
-                    <span class="ruen-lang__value">@_autoTargetLabel</span>
-                }
-                else
-                {
-                    <select class="ruen-select" value="@_target" @onchange="OnTargetChanged" aria-label="Целевой язык">
-                        <option value="@Language.Russian">Русский</option>
-                        <option value="@Language.English">English</option>
-                    </select>
-                }
+                <select class="ruen-select" value="@_target" @onchange="OnTargetChanged" aria-label="Целевой язык">
+                    @foreach (var item in LanguageCatalog.All)
+                    {
+                        <option value="@item.Language">@item.DisplayName</option>
+                    }
+                </select>
             </div>
 
             <label class="ruen-auto">
@@ -65,11 +63,12 @@
 
         <div class="ruen-editor">
             <textarea class="ruen-textarea"
+                      dir="auto"
                       @bind="_input"
                       @bind:event="oninput"
                       @onkeydown="OnKeyDown"
                       maxlength="@MaxChars"
-                      placeholder="Введите текст на русском или английском…"
+                      placeholder="Введите текст на любом из поддерживаемых языков…"
                       spellcheck="true"></textarea>
             <div class="ruen-editor__foot">
                 <span class="ruen-counter">@InputLength / @MaxChars</span>
@@ -115,20 +114,17 @@
                         <span class="ruen-dot">·</span>
                         <span class="ruen-result__engine">@_elapsed мс</span>
                     }
-                    @if (_detected is not null)
-                    {
-                        <span class="ruen-dot">·</span>
-                        <span class="ruen-result__engine">язык: @_detected.Value.ToDisplayName()</span>
-                    }
                 </div>
                 <button type="button" class="ruen-link" @onclick="CopyOutput">
                     @(_copied ? "Скопировано" : "Копировать")
                 </button>
             </div>
-            <div class="ruen-output" role="status">@_output</div>
+            <div class="ruen-output" dir="auto" role="status">@_output</div>
             <div class="ruen-result__foot">
                 <button type="button" class="ruen-link" @onclick="SwapTexts" title="Подставить перевод в поле ввода">Перевести обратно</button>
-                <button type="button" class="ruen-link" @onclick="SpeakOutput" title="Озвучить перевод">Озвучить</button>
+                <button type="button" class="ruen-link" @onclick="SpeakOutput" disabled="@_speaking" title="Озвучить перевод">
+                    @(_speaking ? "Озвучиваю…" : "Озвучить")
+                </button>
             </div>
         </section>
     }
@@ -164,7 +160,7 @@
     </section>
 
     <footer class="ruen-footer">
-        Перевод выполняется локально моделью Marian (OPUS-MT). Текст не покидает устройство.
+        Перевод выполняется локально моделями Marian (OPUS-MT). Текст не покидает устройство.
     </footer>
 </div>
 
@@ -178,8 +174,11 @@
     private string _engine = string.Empty;
     private Language _source = Language.Russian;
     private Language _target = Language.English;
+    private Language _resultSource = Language.Russian;
+    private Language _resultTarget = Language.English;
     private bool _auto;
     private bool _busy;
+    private bool _speaking;
     private bool _copied;
     private bool _modelsReady;
     private long _elapsed;
@@ -190,18 +189,15 @@
 
     private bool _canTranslate => _busy || string.IsNullOrWhiteSpace(_input);
 
-    private string SourceLabel => _auto ? "Авто" : _source.ToDisplayName();
+    private string SourceLabel => _auto
+        ? (_detected is null ? "Авто" : $"Авто ({_detected.Value.ToDisplayName()})")
+        : _resultSource.ToDisplayName();
 
-    private string TargetLabel => _auto
-        ? (_detected ?? Language.Russian).Other().ToDisplayName()
-        : _target.ToDisplayName();
-
-    private string _autoTargetLabel => TargetLabel;
+    private string TargetLabel => _resultTarget.ToDisplayName();
 
     protected override void OnInitialized()
     {
-        _modelsReady = Translator.IsReady(Language.Russian, Language.English)
-                       || Translator.IsReady(Language.English, Language.Russian);
+        _modelsReady = Translator.Repository.HasAnyModel;
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -257,11 +253,6 @@
     private void OnAutoChanged(ChangeEventArgs args)
     {
         _auto = args.Value is bool value && value;
-        if (!_auto)
-        {
-            _source = Language.Russian;
-            _target = Language.English;
-        }
     }
 
     private void SwapLanguages()
@@ -287,7 +278,7 @@
 
         _input = _output;
         _output = string.Empty;
-        (_source, _target) = (_target, _source);
+        (_source, _target) = (_resultTarget, _resultSource);
         _auto = false;
     }
 
@@ -333,10 +324,10 @@
         try
         {
             var source = _auto ? LanguageDetector.Detect(text) : _source;
-            var target = _auto ? source.Other() : _target;
+            var target = _target;
             if (source == target)
             {
-                target = source.Other();
+                target = source == Language.English ? Language.Russian : Language.English;
             }
 
             var result = await Translator.TranslateAsync(
@@ -345,6 +336,8 @@
             _output = result.TranslatedText;
             _engine = result.EngineName;
             _elapsed = result.ElapsedMilliseconds;
+            _resultSource = source;
+            _resultTarget = target;
             _detected = _auto ? source : null;
             _modelsReady = true;
 
@@ -353,8 +346,7 @@
         catch (TranslationUnavailableException ex)
         {
             _error = ex.Message;
-            _modelsReady = Translator.IsReady(Language.Russian, Language.English)
-                           || Translator.IsReady(Language.English, Language.Russian);
+            _modelsReady = Translator.Repository.HasAnyModel;
         }
         catch (Exception ex)
         {
@@ -453,19 +445,27 @@
 
     private async Task SpeakOutput()
     {
-        if (string.IsNullOrEmpty(_output))
+        if (string.IsNullOrEmpty(_output) || _speaking)
         {
             return;
         }
 
+        _speaking = true;
+        _error = string.Empty;
+        StateHasChanged();
+
         try
         {
-            var code = _target.ToCode();
-            await JS.InvokeVoidAsync("ruenTranslator.speak", _output, code);
+            await Tts.SpeakAsync(_output, _resultTarget);
         }
-        catch
+        catch (Exception ex)
         {
-            _error = "Озвучивание недоступно на этом устройстве.";
+            _error = "Озвучивание недоступно: " + ex.Message;
+        }
+        finally
+        {
+            _speaking = false;
+            StateHasChanged();
         }
     }
 }

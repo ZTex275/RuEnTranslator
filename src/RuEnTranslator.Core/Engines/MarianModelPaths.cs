@@ -3,9 +3,18 @@ using RuEnTranslator.Core.Models;
 
 namespace RuEnTranslator.Core.Engines;
 
+public enum MarianModelKind
+{
+    Direct,
+    MultiToEnglish,
+    EnglishToMulti
+}
+
 public sealed class MarianModelPaths
 {
     public required string Directory { get; init; }
+
+    public MarianModelKind Kind { get; init; } = MarianModelKind.Direct;
 
     public required Language SourceLanguage { get; init; }
 
@@ -23,7 +32,12 @@ public sealed class MarianModelPaths
 
     public string ConfigPath => Path.Combine(Directory, "config.json");
 
-    public string DirectionId => $"{SourceLanguage.ToCode()}-{TargetLanguage.ToCode()}";
+    public string DirectionId => Kind switch
+    {
+        MarianModelKind.MultiToEnglish => "mul-en",
+        MarianModelKind.EnglishToMulti => "en-mul",
+        _ => $"{SourceLanguage.ToCode()}-{TargetLanguage.ToCode()}"
+    };
 
     public bool IsComplete => new[]
     {

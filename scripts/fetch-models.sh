@@ -42,6 +42,8 @@ fetch_direction() {
 echo "Каталог моделей: $MODELS_DIR"
 fetch_direction ru en
 fetch_direction en ru
+fetch_direction mul en
+fetch_direction en mul
 
 echo
 echo "Готово. Проверка файлов:"
