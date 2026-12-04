@@ -36,7 +36,13 @@ fetch_direction() {
 
   download "$HELSINKI_BASE/$name/resolve/main/vocab.json" "$dir/vocab.json"
   download "$XENOVA_BASE/$name/resolve/main/onnx/encoder_model_quantized.onnx" "$dir/onnx/encoder_model_quantized.onnx"
-  download "$XENOVA_BASE/$name/resolve/main/onnx/decoder_model_quantized.onnx" "$dir/onnx/decoder_model_quantized.onnx"
+
+  local merged_marker="$dir/onnx/.decoder-merged-v1"
+  if [[ ! -f "$merged_marker" ]]; then
+    rm -f "$dir/onnx/decoder_model_quantized.onnx"
+  fi
+  download "$XENOVA_BASE/$name/resolve/main/onnx/decoder_model_merged_quantized.onnx" "$dir/onnx/decoder_model_quantized.onnx"
+  touch "$merged_marker"
 }
 
 echo "Каталог моделей: $MODELS_DIR"

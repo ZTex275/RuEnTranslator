@@ -4,7 +4,7 @@ namespace RuEnTranslator.Maui;
 
 internal static class ModelInstaller
 {
-    private const string ReadyMarker = ".models-ready-v3";
+    private const string ReadyMarker = ".models-ready-v4";
 
     private static readonly object Sync = new();
     private static string? _modelsRoot;

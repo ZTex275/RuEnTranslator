@@ -20,6 +20,12 @@ public sealed class MarianOnnxEngineOptions
     public int IntraOpThreads { get; set; } = Math.Clamp(Environment.ProcessorCount / 2, 1, 4);
 
     public bool EnableCaching { get; set; } = true;
+
+    public int BeamSize { get; set; } = 3;
+
+    public double LengthPenalty { get; set; } = 1.0;
+
+    public double RepetitionPenalty { get; set; } = 1.1;
 }
 
 public sealed class MarianOnnxEngine : ITranslationEngine, IDisposable
@@ -39,6 +45,9 @@ public sealed class MarianOnnxEngine : ITranslationEngine, IDisposable
     private Dictionary<string, int>? _tokenToId;
     private Dictionary<int, string>? _idToToken;
     private int _unknownTokenId = 1;
+    private bool _decoderUsesCache;
+    private string[] _pastInputNames = Array.Empty<string>();
+    private string[] _presentOutputNames = Array.Empty<string>();
     private bool _initializationFailed;
     private bool _disposed;
 
@@ -237,60 +246,585 @@ public sealed class MarianOnnxEngine : ITranslationEngine, IDisposable
         return new DenseTensor<float>(tensor.ToArray(), tensor.Dimensions.ToArray());
     }
 
-    private List<int> RunDecoder(DenseTensor<float> encoderHidden, int encoderLength)
+    private List<int> RunDecoder(DenseTensor<float> encoderHidden, int encoderLength) =>
+        _decoderUsesCache
+            ? RunDecoderWithCache(encoderHidden, encoderLength)
+            : RunDecoderFull(encoderHidden, encoderLength);
+
+    private List<int> RunDecoderFull(DenseTensor<float> encoderHidden, int encoderLength)
     {
-        var decoderIds = new List<long> { _config.DecoderStartTokenId };
-        var outputIds = new List<int>();
-        var encoderMask = new long[encoderLength];
-        Array.Fill(encoderMask, 1L);
+        var beamSize = Math.Clamp(_options.BeamSize, 1, 10);
+        var eosId = _config.EosTokenId;
+        var padId = _config.PadTokenId;
+        var repetitionPenalty = (float)Math.Max(1.0, _options.RepetitionPenalty);
+        var hiddenSize = encoderHidden.Dimensions[2];
+
+        var hiddenData = encoderHidden.ToArray();
+        var hiddenBlock = encoderLength * hiddenSize;
+        var maxTokens = Math.Min(
+            _options.MaxNewTokens,
+            Math.Max(32, encoderLength * 3 + 16));
+
+        var active = new List<BeamHypothesis>
+        {
+            new(
+                new List<long> { _config.DecoderStartTokenId },
+                new List<int>(),
+                new HashSet<int>(),
+                0.0)
+        };
+        var finished = new List<BeamHypothesis>();
+        var topCount = beamSize + 1;
+        Span<int> tokens = stackalloc int[topCount];
+        Span<float> scores = stackalloc float[topCount];
+
+        for (var step = 0; step < maxTokens && active.Count > 0; step++)
+        {
+            var batch = active.Count;
+            var sequence = active[0].DecoderIds.Count;
+
+            var inputIds = new long[batch * sequence];
+            for (var b = 0; b < batch; b++)
+            {
+                for (var j = 0; j < sequence; j++)
+                {
+                    inputIds[b * sequence + j] = active[b].DecoderIds[j];
+                }
+            }
+
+            var hiddenDataBatch = new float[batch * hiddenBlock];
+            for (var b = 0; b < batch; b++)
+            {
+                Array.Copy(hiddenData, 0, hiddenDataBatch, b * hiddenBlock, hiddenBlock);
+            }
+
+            var encoderMask = new long[batch * encoderLength];
+            Array.Fill(encoderMask, 1L);
+
+            var inputs = new[]
+            {
+                NamedOnnxValue.CreateFromTensor("input_ids", new DenseTensor<long>(inputIds, new[] { batch, sequence })),
+                NamedOnnxValue.CreateFromTensor("encoder_hidden_states", new DenseTensor<float>(hiddenDataBatch, new[] { batch, encoderLength, hiddenSize })),
+                NamedOnnxValue.CreateFromTensor("encoder_attention_mask", new DenseTensor<long>(encoderMask, new[] { batch, encoderLength }))
+            };
+
+            using var results = _decoder!.Run(inputs);
+            var tensor = results[0].AsTensor<float>();
+            var dimensions = tensor.Dimensions;
+            var outBatch = dimensions[0];
+            var outSequence = dimensions[1];
+            var vocabulary = dimensions[2];
+
+            ReadOnlySpan<float> logits;
+            float[]? fallback = null;
+            if (tensor is DenseTensor<float> dense)
+            {
+                logits = dense.Buffer.Span;
+            }
+            else
+            {
+                fallback = tensor.ToArray();
+                logits = fallback;
+            }
+
+            var candidates = new List<BeamCandidate>(batch * (beamSize + 1));
+
+            for (var b = 0; b < outBatch; b++)
+            {
+                var hypothesis = active[b];
+                var offset = (b * outSequence + (outSequence - 1)) * vocabulary;
+                var beamLogits = logits.Slice(offset, vocabulary);
+
+                var maxLogit = float.NegativeInfinity;
+                for (var token = 0; token < vocabulary; token++)
+                {
+                    if (beamLogits[token] > maxLogit)
+                    {
+                        maxLogit = beamLogits[token];
+                    }
+                }
+
+                double sumExp = 0;
+                for (var token = 0; token < vocabulary; token++)
+                {
+                    sumExp += Math.Exp(beamLogits[token] - maxLogit);
+                }
+
+                var logZ = maxLogit + Math.Log(sumExp);
+
+                var found = 0;
+
+                for (var token = 0; token < vocabulary; token++)
+                {
+                    if (token == padId)
+                    {
+                        continue;
+                    }
+
+                    var score = beamLogits[token];
+                    if (repetitionPenalty > 1f && hypothesis.TokenSet.Contains(token))
+                    {
+                        score = score > 0 ? score / repetitionPenalty : score * repetitionPenalty;
+                    }
+
+                    if (found < topCount)
+                    {
+                        var position = found;
+                        while (position > 0 && scores[position - 1] < score)
+                        {
+                            scores[position] = scores[position - 1];
+                            tokens[position] = tokens[position - 1];
+                            position--;
+                        }
+
+                        scores[position] = score;
+                        tokens[position] = token;
+                        found++;
+                    }
+                    else if (score > scores[topCount - 1])
+                    {
+                        var position = topCount - 1;
+                        while (position > 0 && scores[position - 1] < score)
+                        {
+                            scores[position] = scores[position - 1];
+                            tokens[position] = tokens[position - 1];
+                            position--;
+                        }
+
+                        scores[position] = score;
+                        tokens[position] = token;
+                    }
+                }
+
+                var hasEos = false;
+                for (var index = 0; index < found; index++)
+                {
+                    if (tokens[index] == eosId)
+                    {
+                        hasEos = true;
+                    }
+
+                    candidates.Add(new BeamCandidate(b, tokens[index], hypothesis.Score + (scores[index] - logZ)));
+                }
+
+                if (!hasEos)
+                {
+                    var eosScore = beamLogits[eosId];
+                    if (repetitionPenalty > 1f && hypothesis.TokenSet.Contains(eosId))
+                    {
+                        eosScore = eosScore > 0 ? eosScore / repetitionPenalty : eosScore * repetitionPenalty;
+                    }
+
+                    candidates.Add(new BeamCandidate(b, eosId, hypothesis.Score + (eosScore - logZ)));
+                }
+            }
+
+            candidates.Sort((left, right) => right.Score.CompareTo(left.Score));
+
+            var nextActive = new List<BeamHypothesis>(beamSize);
+            var finishedThisStep = 0;
+            foreach (var candidate in candidates)
+            {
+                var parent = active[candidate.Beam];
+                if (candidate.Token == eosId)
+                {
+                    finished.Add(parent with { Score = candidate.Score });
+                    finishedThisStep++;
+                }
+                else if (nextActive.Count < beamSize)
+                {
+                    var outputIds = new List<int>(parent.OutputIds) { candidate.Token };
+                    var decoderIds = new List<long>(parent.DecoderIds) { candidate.Token };
+                    var tokenSet = new HashSet<int>(parent.TokenSet) { candidate.Token };
+                    nextActive.Add(new BeamHypothesis(decoderIds, outputIds, tokenSet, candidate.Score));
+                }
+
+                if (nextActive.Count + finishedThisStep >= beamSize)
+                {
+                    break;
+                }
+            }
+
+            active = nextActive;
+
+            if (finished.Count >= beamSize)
+            {
+                break;
+            }
+        }
+
+        var pool = new List<BeamHypothesis>(finished.Count + active.Count);
+        pool.AddRange(finished);
+        pool.AddRange(active);
+        if (pool.Count == 0)
+        {
+            return new List<int>();
+        }
+
+        var lengthPenalty = Math.Max(0.0, _options.LengthPenalty);
+        var best = pool[0];
+        var bestScore = NormalizeScore(best, lengthPenalty);
+        for (var index = 1; index < pool.Count; index++)
+        {
+            var score = NormalizeScore(pool[index], lengthPenalty);
+            if (score > bestScore)
+            {
+                best = pool[index];
+                bestScore = score;
+            }
+        }
+
+        return best.OutputIds;
+    }
+
+    private List<int> RunDecoderWithCache(DenseTensor<float> encoderHidden, int encoderLength)
+    {
+        var beamSize = Math.Clamp(_options.BeamSize, 1, 10);
+        var eosId = _config.EosTokenId;
+        var padId = _config.PadTokenId;
+        var repetitionPenalty = (float)Math.Max(1.0, _options.RepetitionPenalty);
+        var hiddenSize = encoderHidden.Dimensions[2];
+        var topCount = beamSize + 1;
+
+        var encoderTensor = new DenseTensor<float>(encoderHidden.ToArray(), new[] { 1, encoderLength, hiddenSize });
+        DenseTensor<float>[]? encoderCache = null;
 
         var maxTokens = Math.Min(
             _options.MaxNewTokens,
             Math.Max(32, encoderLength * 3 + 16));
 
-        for (var step = 0; step < maxTokens; step++)
+        var active = new List<CacheHypothesis>
         {
-            var currentIds = decoderIds.ToArray();
-            var inputs = new[]
+            new(null, new List<int>(), new HashSet<int>(), 0.0, _config.DecoderStartTokenId, true)
+        };
+        var finished = new List<CacheHypothesis>();
+
+        for (var step = 0; step < maxTokens && active.Count > 0; step++)
+        {
+            var batch = active.Count;
+            var isFirst = active[0].IsFirst;
+            var presentForParent = new DenseTensor<float>[batch][];
+            for (var b = 0; b < batch; b++)
             {
-                NamedOnnxValue.CreateFromTensor("input_ids", new DenseTensor<long>(currentIds, new[] { 1, currentIds.Length })),
-                NamedOnnxValue.CreateFromTensor("encoder_hidden_states", encoderHidden),
-                NamedOnnxValue.CreateFromTensor("encoder_attention_mask", new DenseTensor<long>(encoderMask, new[] { 1, encoderMask.Length }))
+                presentForParent[b] = new DenseTensor<float>[_presentOutputNames.Length];
+            }
+
+            var candidates = new List<CacheCandidate>(batch * topCount);
+
+            var inputIds = new long[batch];
+            for (var b = 0; b < batch; b++)
+            {
+                inputIds[b] = active[b].NextToken;
+            }
+
+            var batchEncoder = RepeatFirstDimension(encoderTensor, batch);
+            var batchMaskData = new long[batch * encoderLength];
+            Array.Fill(batchMaskData, 1L);
+
+            var inputs = new List<NamedOnnxValue>(_pastInputNames.Length + 4)
+            {
+                NamedOnnxValue.CreateFromTensor("input_ids", new DenseTensor<long>(inputIds, new[] { batch, 1 })),
+                NamedOnnxValue.CreateFromTensor("encoder_hidden_states", batchEncoder),
+                NamedOnnxValue.CreateFromTensor("encoder_attention_mask",
+                    new DenseTensor<long>(batchMaskData, new[] { batch, encoderLength }))
             };
 
-            using var results = _decoder!.Run(inputs);
-            var logits = results[0].AsTensor<float>();
-            var sequence = logits.Dimensions[1];
-            var vocabulary = logits.Dimensions[2];
-
-            var bestId = 0;
-            var bestScore = float.NegativeInfinity;
-            for (var token = 0; token < vocabulary; token++)
+            for (var index = 0; index < _pastInputNames.Length; index++)
             {
-                if (token == _config.PadTokenId)
+                var isEncoder = _presentOutputNames[index].Contains(".encoder.", StringComparison.Ordinal);
+                DenseTensor<float> past;
+                if (isFirst)
                 {
+                    past = new DenseTensor<float>(Array.Empty<float>(), new[] { batch, 8, 0, 64 });
+                }
+                else if (isEncoder)
+                {
+                    past = RepeatFirstDimension(active[0].Past![index], batch);
+                }
+                else
+                {
+                    past = ConcatFirstDimension(active.Select(hypothesis => hypothesis.Past![index]).ToArray());
+                }
+
+                inputs.Add(NamedOnnxValue.CreateFromTensor(_pastInputNames[index], past));
+            }
+
+            inputs.Add(NamedOnnxValue.CreateFromTensor("use_cache_branch",
+                new DenseTensor<bool>(new[] { !isFirst }, new[] { 1 })));
+
+            using var results = _decoder!.Run(inputs);
+            var tensor = results[0].AsTensor<float>();
+            var vocabulary = tensor.Dimensions[2];
+
+            ReadOnlySpan<float> logits;
+            float[]? fallback = null;
+            if (tensor is DenseTensor<float> dense)
+            {
+                logits = dense.Buffer.Span;
+            }
+            else
+            {
+                fallback = tensor.ToArray();
+                logits = fallback;
+            }
+
+            for (var b = 0; b < batch; b++)
+            {
+                var hypothesis = active[b];
+                var beamLogits = logits.Slice(b * vocabulary, vocabulary);
+
+                var maxLogit = float.NegativeInfinity;
+                for (var token = 0; token < vocabulary; token++)
+                {
+                    if (beamLogits[token] > maxLogit)
+                    {
+                        maxLogit = beamLogits[token];
+                    }
+                }
+
+                double sumExp = 0;
+                for (var token = 0; token < vocabulary; token++)
+                {
+                    sumExp += Math.Exp(beamLogits[token] - maxLogit);
+                }
+
+                var logZ = maxLogit + Math.Log(sumExp);
+                var tokens = new int[topCount];
+                var scores = new float[topCount];
+                var found = 0;
+
+                for (var token = 0; token < vocabulary; token++)
+                {
+                    if (token == padId)
+                    {
+                        continue;
+                    }
+
+                    var score = beamLogits[token];
+                    if (repetitionPenalty > 1f && hypothesis.TokenSet.Contains(token))
+                    {
+                        score = score > 0 ? score / repetitionPenalty : score * repetitionPenalty;
+                    }
+
+                    if (found < topCount)
+                    {
+                        var position = found;
+                        while (position > 0 && scores[position - 1] < score)
+                        {
+                            scores[position] = scores[position - 1];
+                            tokens[position] = tokens[position - 1];
+                            position--;
+                        }
+
+                        scores[position] = score;
+                        tokens[position] = token;
+                        found++;
+                    }
+                    else if (score > scores[topCount - 1])
+                    {
+                        var position = topCount - 1;
+                        while (position > 0 && scores[position - 1] < score)
+                        {
+                            scores[position] = scores[position - 1];
+                            tokens[position] = tokens[position - 1];
+                            position--;
+                        }
+
+                        scores[position] = score;
+                        tokens[position] = token;
+                    }
+                }
+
+                var hasEos = false;
+                for (var index = 0; index < found; index++)
+                {
+                    if (tokens[index] == eosId)
+                    {
+                        hasEos = true;
+                    }
+
+                    candidates.Add(new CacheCandidate(b, tokens[index], hypothesis.Score + (scores[index] - logZ)));
+                }
+
+                if (!hasEos)
+                {
+                    var eosScore = beamLogits[eosId];
+                    if (repetitionPenalty > 1f && hypothesis.TokenSet.Contains(eosId))
+                    {
+                        eosScore = eosScore > 0 ? eosScore / repetitionPenalty : eosScore * repetitionPenalty;
+                    }
+
+                    candidates.Add(new CacheCandidate(b, eosId, hypothesis.Score + (eosScore - logZ)));
+                }
+            }
+
+            encoderCache ??= new DenseTensor<float>[_presentOutputNames.Length];
+            for (var index = 0; index < _presentOutputNames.Length; index++)
+            {
+                var isEncoder = _presentOutputNames[index].Contains(".encoder.", StringComparison.Ordinal);
+                if (isEncoder && encoderCache[index] is not null)
+                {
+                    var cached = encoderCache[index]!;
+                    for (var b = 0; b < batch; b++)
+                    {
+                        presentForParent[b][index] = cached;
+                    }
+
                     continue;
                 }
 
-                var score = logits[0, sequence - 1, token];
-                if (score > bestScore)
+                var source = results.First(result => result.Name == _presentOutputNames[index]).AsTensor<float>();
+                if (isEncoder)
                 {
-                    bestScore = score;
-                    bestId = token;
+                    var sliced = SliceFirstDimension(source, 0, batch);
+                    encoderCache[index] = sliced;
+                    for (var b = 0; b < batch; b++)
+                    {
+                        presentForParent[b][index] = sliced;
+                    }
+                }
+                else
+                {
+                    for (var b = 0; b < batch; b++)
+                    {
+                        presentForParent[b][index] = SliceFirstDimension(source, b, batch);
+                    }
                 }
             }
 
-            if (bestId == _config.EosTokenId)
+            candidates.Sort((left, right) => right.Score.CompareTo(left.Score));
+
+            var nextActive = new List<CacheHypothesis>(beamSize);
+            var finishedThisStep = 0;
+            foreach (var candidate in candidates)
+            {
+                var parent = active[candidate.Beam];
+                if (candidate.Token == eosId)
+                {
+                    finished.Add(parent with { Score = candidate.Score });
+                    finishedThisStep++;
+                }
+                else if (nextActive.Count < beamSize)
+                {
+                    var outputIds = new List<int>(parent.OutputIds) { candidate.Token };
+                    var tokenSet = new HashSet<int>(parent.TokenSet) { candidate.Token };
+                    nextActive.Add(new CacheHypothesis(
+                        presentForParent[candidate.Beam],
+                        outputIds,
+                        tokenSet,
+                        candidate.Score,
+                        candidate.Token,
+                        false));
+                }
+
+                if (nextActive.Count + finishedThisStep >= beamSize)
+                {
+                    break;
+                }
+            }
+
+            active = nextActive;
+
+            if (finished.Count >= beamSize)
             {
                 break;
             }
-
-            outputIds.Add(bestId);
-            decoderIds.Add(bestId);
         }
 
-        return outputIds;
+        var pool = new List<CacheHypothesis>(finished.Count + active.Count);
+        pool.AddRange(finished);
+        pool.AddRange(active);
+        if (pool.Count == 0)
+        {
+            return new List<int>();
+        }
+
+        var lengthPenalty = Math.Max(0.0, _options.LengthPenalty);
+        var best = pool[0];
+        var bestScore = NormalizeScore(best, lengthPenalty);
+        for (var index = 1; index < pool.Count; index++)
+        {
+            var score = NormalizeScore(pool[index], lengthPenalty);
+            if (score > bestScore)
+            {
+                best = pool[index];
+                bestScore = score;
+            }
+        }
+
+        return best.OutputIds;
     }
+
+    private static DenseTensor<float> RepeatFirstDimension(Tensor<float> source, int count)
+    {
+        var data = source.ToArray();
+        var block = data.Length;
+        var repeated = new float[block * count];
+        for (var index = 0; index < count; index++)
+        {
+            Array.Copy(data, 0, repeated, index * block, block);
+        }
+
+        var dimensions = source.Dimensions.ToArray();
+        dimensions[0] = count;
+        return new DenseTensor<float>(repeated, dimensions);
+    }
+
+    private static DenseTensor<float> SliceFirstDimension(Tensor<float> source, int index, int batchSize)
+    {
+        var data = source.ToArray();
+        var dimensions = source.Dimensions.ToArray();
+        var block = data.Length / batchSize;
+        var sliced = new float[block];
+        Array.Copy(data, index * block, sliced, 0, block);
+        dimensions[0] = 1;
+        return new DenseTensor<float>(sliced, dimensions);
+    }
+
+    private static DenseTensor<float> ConcatFirstDimension(IReadOnlyList<DenseTensor<float>> sources)
+    {
+        var first = sources[0];
+        var block = first.ToArray().Length;
+        var combined = new float[block * sources.Count];
+        for (var index = 0; index < sources.Count; index++)
+        {
+            Array.Copy(sources[index].ToArray(), 0, combined, index * block, block);
+        }
+
+        var dimensions = first.Dimensions.ToArray();
+        dimensions[0] = sources.Count;
+        return new DenseTensor<float>(combined, dimensions);
+    }
+
+    private static double NormalizeScore(BeamHypothesis hypothesis, double lengthPenalty)
+    {
+        var length = Math.Max(1, hypothesis.OutputIds.Count);
+        return hypothesis.Score / Math.Pow(length, lengthPenalty);
+    }
+
+    private static double NormalizeScore(CacheHypothesis hypothesis, double lengthPenalty)
+    {
+        var length = Math.Max(1, hypothesis.OutputIds.Count);
+        return hypothesis.Score / Math.Pow(length, lengthPenalty);
+    }
+
+    private sealed record CacheHypothesis(
+        DenseTensor<float>[]? Past,
+        List<int> OutputIds,
+        HashSet<int> TokenSet,
+        double Score,
+        long NextToken,
+        bool IsFirst);
+
+    private readonly record struct CacheCandidate(int Beam, int Token, double Score);
+
+    private sealed record BeamHypothesis(
+        List<long> DecoderIds,
+        List<int> OutputIds,
+        HashSet<int> TokenSet,
+        double Score);
+
+    private readonly record struct BeamCandidate(int Beam, int Token, double Score);
 
     private string Decode(IReadOnlyList<int> ids)
     {
@@ -398,6 +932,17 @@ public sealed class MarianOnnxEngine : ITranslationEngine, IDisposable
 
                 _encoder = new InferenceSession(_paths.EncoderPath, sessionOptions);
                 _decoder = new InferenceSession(_paths.DecoderPath, sessionOptions);
+
+                _decoderUsesCache = _decoder.InputMetadata.ContainsKey("use_cache_branch");
+                if (_decoderUsesCache)
+                {
+                    _pastInputNames = _decoder.InputMetadata.Keys
+                        .Where(name => name.StartsWith("past_key_values.", StringComparison.Ordinal))
+                        .ToArray();
+                    _presentOutputNames = _pastInputNames
+                        .Select(name => "present" + name["past_key_values".Length..])
+                        .ToArray();
+                }
 
                 _sourceTokenizer = SentencePieceTokenizer.Create(
                     File.OpenRead(_paths.SourceSpmPath), addBeginningOfSentence: false, addEndOfSentence: false);

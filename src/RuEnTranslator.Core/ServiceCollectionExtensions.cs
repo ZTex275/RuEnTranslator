@@ -18,6 +18,12 @@ public sealed class TranslatorCoreOptions
     public bool EnableCaching { get; set; } = true;
 
     public int CacheCapacity { get; set; } = 256;
+
+    public int BeamSize { get; set; } = 3;
+
+    public double LengthPenalty { get; set; } = 1.0;
+
+    public double RepetitionPenalty { get; set; } = 1.1;
 }
 
 public static class ServiceCollectionExtensions
@@ -39,7 +45,10 @@ public static class ServiceCollectionExtensions
             MaxNewTokens = options.MaxNewTokens,
             MaxSegmentChars = options.MaxSegmentChars,
             IntraOpThreads = options.IntraOpThreads ?? Math.Clamp(Environment.ProcessorCount / 2, 1, 4),
-            EnableCaching = options.EnableCaching
+            EnableCaching = options.EnableCaching,
+            BeamSize = options.BeamSize,
+            LengthPenalty = options.LengthPenalty,
+            RepetitionPenalty = options.RepetitionPenalty
         });
         services.AddSingleton(sp => new TranslationService(
             sp.GetRequiredService<ModelRepository>(),
