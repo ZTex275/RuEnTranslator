@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg width="456" height="456" viewBox="0 0 456 456" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <rect width="456" height="456" rx="96" fill="#0B1220"/>
-  <circle cx="228" cy="228" r="150" fill="#153055"/>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="456" y2="456" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#5B8CFF"/>
+      <stop offset="1" stop-color="#41D3B4"/>
+    </linearGradient>
+  </defs>
+  <rect width="456" height="456" fill="url(#bg)"/>
 </svg>

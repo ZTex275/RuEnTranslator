@@ -111,7 +111,10 @@ public sealed class MarianOnnxEngine : ITranslationEngine, IDisposable
                 ? $">>{request.TargetLanguage.ToOpusToken()}<<"
                 : null;
 
-            var lines = TextSegmenter.SplitIntoLines(text);
+            var preparedText = _paths.SourceLanguage == Language.English
+                ? EnglishIdiomNormalizer.Normalize(text)
+                : text;
+            var lines = TextSegmenter.SplitIntoLines(preparedText);
             var translatedLines = new List<string>(lines.Count);
 
             foreach (var rawLine in lines)
@@ -211,6 +214,10 @@ public sealed class MarianOnnxEngine : ITranslationEngine, IDisposable
         var hidden = RunEncoder(ids);
         var outputIds = RunDecoder(hidden, ids.Count);
         var translated = Decode(outputIds);
+        if (_paths.TargetLanguage == Language.Russian)
+        {
+            translated = RussianPostProcessor.Normalize(translated);
+        }
 
         if (_options.EnableCaching)
         {
